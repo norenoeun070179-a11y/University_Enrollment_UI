@@ -1,0 +1,23 @@
+{
+  "title": "Lecturer",
+  "subtitle": "Full access to manage all lecturers.",
+  "viewOnly": "View only mode.",
+  "add": "Add Lecturer",
+  "edit": "Edit Lecturer",
+  "delete": "Delete Lecturer",
+  "totalLecturers": "Total Lecturers",
+  "courses": "Courses",
+  "assigned": "Assigned to Courses",
+  "search": "Search by name or email...",
+  "allDepartments": "All Departments",
+  "allCourses": "All Courses",
+  "noLecturers": "No lecturers found",
+  "noLecturersMessage": "Try adjusting your filters.",
+  "email": "Email",
+  "phone": "Phone",
+  "hireDate": "Hire Date",
+  "course": "Course",
+  "notAssigned": "Not Assigned",
+  "assignCourse": "Assign to Course",
+  "noCourse": "No Course"
+}

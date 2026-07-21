@@ -1,0 +1,9 @@
+{"title":"Dashboard","welcome":"Welcome back! Here's what's happening at your university.",
+"totalStudents":"Total Students","enrollments":"Enrollments","departments":"Departments",
+"classes":"Classes","revenue":"Revenue","pendingPayments":"Pending Payments","addStudent":"Add Student",
+"createDepartment":"Create Department","createClass":"Create Class","createEnrollment":"Create Enrollment",
+"generateReport":"Generate Report","enrollmentTrend":"Enrollment Trend","paymentStatus":"Payment Status",
+"studentsByDepartment":"Students by Department","recentActivities":"Recent Activities","recentEnrollments":"Recent Enrollments",
+"recentPayments":"Recent Payments","viewAll":"View All","student":"Student","department":"Department","class":"Class",
+"transaction":"Transaction","amount":"Amount","noActivities":"No recent activities","noEnrollments":"No enrollments found.",
+"noPayments":"No payments found.","vsLastMonth":"vs last month","paid":"Paid","pending":"Pending","failed":"Failed","na":"N/A"}

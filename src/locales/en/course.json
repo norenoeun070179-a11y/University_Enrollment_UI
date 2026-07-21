@@ -1,0 +1,23 @@
+{
+  "title": "Course",
+  "subtitle": "Full access to manage all courses.",
+  "viewOnly": "View only mode.",
+  "add": "Add Course",
+  "edit": "Edit Course",
+  "delete": "Delete Course",
+  "totalCourses": "Total Courses",
+  "departments": "Departments",
+  "totalCredits": "Total Credits",
+  "search": "Search by code or title...",
+  "allDepartments": "All Departments",
+  "noCourses": "No courses found",
+  "noCoursesMessage": "Try adjusting your filters.",
+  "courseCode": "Course Code *",
+  "courseTitle": "Course Title *",
+  "department": "Department *",
+  "credits": "Credits",
+  "description": "Description",
+  "selectDepartment": "Select department",
+  "generate": "Generate",
+  "generateCodeTitle": "Generate random code"
+}

@@ -1,0 +1,21 @@
+{
+  "title": "Reports",
+  "subtitle": "Monitor student enrollment, tuition payment, revenue and academic statistics.",
+  "refresh": "Refresh",
+  "allDepartments": "All Departments",
+  "allClasses": "All Classes",
+  "allPayments": "All Payments",
+  "paid": "Paid",
+  "pending": "Pending",
+  "failed": "Failed",
+  "searchStudent": "Search student...",
+  "studentEnrollmentReport": "Student Enrollment Report",
+  "photo": "Photo",
+  "code": "Code",
+  "name": "Name",
+  "department": "Department",
+  "class": "Class",
+  "enrollmentDate": "Enrollment Date",
+  "paymentStatus": "Payment Status",
+  "noData": "No student data available"
+}

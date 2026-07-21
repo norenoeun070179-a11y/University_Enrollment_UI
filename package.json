@@ -1,0 +1,36 @@
+{
+  "name": "school_project",
+  "version": "0.0.1",
+  "private": true,
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "start": "vite preview"
+  },
+  "dependencies": {
+    "dotenv": "^17.4.2",
+    "framer-motion": "^12.42.2",
+    "i18next": "^26.3.6",
+    "lucide-react": "^0.259.0",
+    "qrcode.react": "^4.2.0",
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0",
+    "react-i18next": "^17.0.10",
+    "react-icons": "^4.10.1",
+    "react-router-dom": "^6.14.1",
+    "recharts": "^3.9.2",
+    "sweetalert2": "^11.26.25"
+  },
+  "devDependencies": {
+    "@types/i18next": "^12.1.0",
+    "@types/react": "^18.2.21",
+    "@types/react-dom": "^18.2.7",
+    "@types/react-i18next": "^7.8.3",
+    "@vitejs/plugin-react": "^4.0.0",
+    "autoprefixer": "^10.5.4",
+    "postcss": "^8.5.19",
+    "tailwindcss": "^3.4.4",
+    "typescript": "^5.6.2",
+    "vite": "^5.0.0"
+  }
+}
