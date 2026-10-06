@@ -32,7 +32,11 @@ const Login: React.FC = () => {
         password,
       });
 
-      const user = (response as any).user || response;
+      const token = (response as any)?.token || (response as any)?.accessToken || (response as any)?.data?.token || (response as any)?.data?.accessToken || (response as any)?.user?.token;
+      if (token) {
+        localStorage.setItem("token", token);
+      }
+      const user = (response as any).user || (response as any)?.data?.user || response;
       if (user) {
         localStorage.setItem("user", JSON.stringify(user));
       }

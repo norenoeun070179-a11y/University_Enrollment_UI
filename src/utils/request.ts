@@ -13,11 +13,16 @@ export default async function request<T = any>(
   body?: any,   
   isFormData: boolean = false
 ): Promise<T> {
+  const token = localStorage.getItem("token");
+
   const headers: HeadersInit = {
     "ngrok-skip-browser-warning": "true",
   };
   if (!isFormData) {
     headers["Content-Type"] = "application/json";
+  }
+  if (token) {
+    headers["Authorization"] = `Bearer ${token}`;
   }
 
   const config: RequestInit = {
@@ -29,9 +34,6 @@ export default async function request<T = any>(
   if (body) {
     config.body = isFormData ? body : JSON.stringify(body);
   }
-
-  // ... rest remains the same
-
 
   try {
     const response = await fetch(`${API_BASE_URL}${url}`, config);
@@ -45,10 +47,10 @@ export default async function request<T = any>(
         errorMessage = response.statusText || errorMessage;
       }
 
-      // 401 -> redirect to login (cookie expired)
+      // 401 -> redirect to login (cookie or token expired)
       if (response.status === 401) {
-        // clear stored user info (but not token, since it's in cookie)
         localStorage.removeItem("user");
+        localStorage.removeItem("token");
         showAlert("error", "Your session has expired. Please log in again.");
         window.location.href = "/login_admin";
       }

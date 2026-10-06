@@ -102,13 +102,20 @@ export const showConfirm = async (
               (globalThis as any).process?.env?.REACT_APP_API_URL ||
               "";
 
+            const token = localStorage.getItem("token");
+            const headers: HeadersInit = {
+              "Content-Type": "application/json",
+              "ngrok-skip-browser-warning": "true",
+            };
+            if (token) {
+              headers["Authorization"] = `Bearer ${token}`;
+            }
+
             if (email) {
               const res = await fetch(`${apiUrl}${endpoint}`, {
                 method: "POST",
-                headers: {
-                  "Content-Type": "application/json",
-                  "ngrok-skip-browser-warning": "true",
-                },
+                headers,
+                credentials: "include",
                 body: JSON.stringify({ email, password }),
               });
 
