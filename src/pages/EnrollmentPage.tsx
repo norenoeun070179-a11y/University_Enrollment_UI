@@ -166,8 +166,8 @@ const EnrollmentPage: React.FC = () => {
     return count >= max;
   };
 
-  // ─── Payment state ──────────────────────────────────
-  const [paymentMethod, setPaymentMethod] = useState<"khqr" | "cash">("khqr");
+  const [paymentMethod, setPaymentMethod] = useState<"cash">("cash");
+  const [processingPayment, setProcessingPayment] = useState(false);
   const [paymentData, setPaymentData] = useState<PaymentData | null>(null);
   const [paymentStatus, setPaymentStatus] = useState<"idle" | "pending" | "paid" | "failed">("idle");
   const [enrollmentResult, setEnrollmentResult] = useState<EnrollmentResult | null>(null);
@@ -403,6 +403,7 @@ const EnrollmentPage: React.FC = () => {
       return;
     }
 
+    setProcessingPayment(true);
     try {
       const student = await createStudentIfNeeded();
       if (student.student_id == null) {
@@ -429,6 +430,8 @@ const EnrollmentPage: React.FC = () => {
       setCurrentStep(6);
     } catch (error: any) {
       showAlert("error", error.message || "Cash payment failed.");
+    } finally {
+      setProcessingPayment(false);
     }
   };
 
@@ -565,6 +568,7 @@ const EnrollmentPage: React.FC = () => {
                     department={selectedDepartment}
                     selectedClass={availableClasses.find(c => c.class_id === selectedClassId) || null}
                     paymentMethod={paymentMethod}
+                    processingPayment={processingPayment}
                     onMethodChange={setPaymentMethod}
                     onKHQR={handleGeneratePayment}
                     onCash={handleCashPayment}
@@ -937,12 +941,13 @@ const Step2StudentInfo: React.FC<{
 const Step3PaymentSummary: React.FC<{
   department: Department | null;
   selectedClass: Class | null;
-  paymentMethod: "khqr" | "cash";
-  onMethodChange: (method: "khqr" | "cash") => void;
-  onKHQR: () => void;
+  processingPayment?: boolean;
+  paymentMethod?: string;
+  onMethodChange?: (method: any) => void;
+  onKHQR?: () => void;
   onCash: () => void;
   onPrev: () => void;
-}> = ({ department, selectedClass, paymentMethod, onMethodChange, onKHQR, onCash, onPrev }) => {
+}> = ({ department, selectedClass, processingPayment, onCash, onPrev }) => {
   const tuition = Number(department?.price_semester) || 0;
   const regFee = 0;
   const discount = 0;
@@ -991,49 +996,48 @@ const Step3PaymentSummary: React.FC<{
 
       <div className="mt-6">
         <label className="block text-sm font-medium text-gray-700 mb-2">Payment Method</label>
-        <div className="flex gap-4">
-          <label className="flex items-center gap-2 cursor-pointer">
-            <input
-              type="radio"
-              name="method"
-              value="khqr"
-              checked={paymentMethod === "khqr"}
-              onChange={() => onMethodChange("khqr")}
-              className="h-4 w-4 text-indigo-600 focus:ring-indigo-500"
-            />
-            <span>KHQR (Bakong)</span>
-          </label>
-          <label className="flex items-center gap-2 cursor-pointer">
-            <input
-              type="radio"
-              name="method"
-              value="cash"
-              checked={paymentMethod === "cash"}
-              onChange={() => onMethodChange("cash")}
-              className="h-4 w-4 text-indigo-600 focus:ring-indigo-500"
-            />
-            <span>Cash</span>
-          </label>
+        <div className="flex items-center gap-3 bg-gray-50 p-3.5 rounded-xl border border-gray-200">
+          <DollarSign className="h-5 w-5 text-emerald-600" />
+          <span className="text-sm font-semibold text-gray-800">Cash Payment</span>
+          <span className="text-xs text-gray-500">(Pay at university cashier)</span>
         </div>
       </div>
+
+      {processingPayment && (
+        <div className="mt-4 flex items-center gap-2 text-xs font-medium text-indigo-700 bg-indigo-50 border border-indigo-200 p-3 rounded-lg animate-pulse">
+          <Loader2 className="h-4 w-4 animate-spin text-indigo-600 shrink-0" />
+          <span>Waiting for backend to process payment and create enrollment...</span>
+        </div>
+      )}
 
       <div className="mt-6 flex justify-between">
         <button
           onClick={onPrev}
-          className="flex items-center gap-1 rounded-lg border border-gray-200 px-5 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50"
+          disabled={processingPayment}
+          className="flex items-center gap-1 rounded-lg border border-gray-200 px-5 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <ChevronLeft className="h-4 w-4" /> Back
         </button>
         <button
-          onClick={paymentMethod === "khqr" ? onKHQR : onCash}
-          disabled={!department || !selectedClass}
+          onClick={onCash}
+          disabled={!department || !selectedClass || processingPayment}
           className={`flex items-center gap-2 rounded-lg px-6 py-2.5 text-sm font-medium text-white ${
-            department && selectedClass
-              ? "bg-indigo-600 hover:bg-indigo-700"
-              : "bg-gray-300 cursor-not-allowed"
+            department && selectedClass && !processingPayment
+              ? "bg-indigo-600 hover:bg-indigo-700 shadow-md"
+              : "bg-gray-300 cursor-not-allowed opacity-50"
           }`}
         >
-          {paymentMethod === "khqr" ? "Generate KHQR" : "Pay with Cash"} <CreditCard className="h-4 w-4" />
+          {processingPayment ? (
+            <>
+              <Loader2 className="h-4 w-4 animate-spin" />
+              <span>Processing Payment...</span>
+            </>
+          ) : (
+            <>
+              <span>Pay with Cash & Enroll</span>
+              <CreditCard className="h-4 w-4" />
+            </>
+          )}
         </button>
       </div>
     </div>
@@ -1055,7 +1059,7 @@ const Step4KHQR: React.FC<{
     <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-6 animate-fadeIn">
       <h2 className="text-xl font-semibold text-gray-800 mb-4 flex items-center gap-2">
         <CreditCard className="h-5 w-5 text-indigo-600" />
-        Bakong KHQR Payment
+        KHQR Payment
       </h2>
       <div className="flex flex-col items-center">
         <div className="bg-gray-50 p-4 rounded-lg w-full max-w-sm mb-4">
@@ -1214,7 +1218,10 @@ const Step6Completed: React.FC<{
         <button className="flex items-center gap-2 rounded-lg bg-indigo-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-indigo-700">
           <Download className="h-4 w-4" /> Download Receipt
         </button>
-        <button className="flex items-center gap-2 rounded-lg border border-gray-200 px-5 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50">
+        <button
+          onClick={() => window.print()}
+          className="flex items-center gap-2 rounded-lg border border-gray-200 px-5 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 transition"
+        >
           <Printer className="h-4 w-4" /> Print
         </button>
         <button
@@ -1292,7 +1299,7 @@ const SidebarTips: React.FC = () => (
         </li>
         <li className="flex items-start gap-2">
           <CheckCircle className="h-4 w-4 text-green-500 mt-0.5" />
-          Use KHQR for instant payment confirmation.
+          Pay tuition at the cashier or admission office.
         </li>
         <li className="flex items-start gap-2">
           <CheckCircle className="h-4 w-4 text-green-500 mt-0.5" />

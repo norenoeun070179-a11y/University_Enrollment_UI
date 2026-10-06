@@ -57,12 +57,86 @@ export const showAlert = (
   });
 };
 
-// --- Confirmation dialog (classic + cool) ---
-export const showConfirm = (
+// --- Confirmation dialog with password requirement for deletions ---
+export const showConfirm = async (
   title: string,
   text: string,
-  confirmButtonText: string
-): Promise<{ isConfirmed: boolean }> => {
+  confirmButtonText: string = "Delete",
+  requirePassword: boolean = true
+): Promise<{ isConfirmed: boolean; password?: string }> => {
+  if (requirePassword) {
+    const result = await SwalDefault.fire({
+      title,
+      text,
+      icon: "warning",
+      iconColor: "#d9534f",
+      input: "password",
+      inputPlaceholder: "Enter password",
+      inputAttributes: {
+        autocapitalize: "off",
+        autocorrect: "off",
+        autocomplete: "current-password",
+      },
+      showCancelButton: true,
+      confirmButtonText,
+      cancelButtonText: "Cancel",
+      reverseButtons: true,
+      showLoaderOnConfirm: true,
+      allowOutsideClick: () => !Swal.isLoading(),
+      preConfirm: async (password) => {
+        if (!password || password.trim() === "") {
+          Swal.showValidationMessage("Password is required.");
+          return false;
+        }
+
+        // Verify password against backend if user is logged in
+        const userStr = localStorage.getItem("user");
+        if (userStr) {
+          try {
+            const user = JSON.parse(userStr);
+            const email = user.email || user.username;
+            const role = user.role === "admin" ? "admin" : "user";
+            const endpoint = role === "admin" ? "/admin/log" : "/user/log";
+            const apiUrl =
+              import.meta.env.VITE_API_URL ||
+              (globalThis as any).process?.env?.REACT_APP_API_URL ||
+              "";
+
+            if (email) {
+              const res = await fetch(`${apiUrl}${endpoint}`, {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                  "ngrok-skip-browser-warning": "true",
+                },
+                body: JSON.stringify({ email, password }),
+              });
+
+              if (!res.ok) {
+                let errMessage = "Incorrect password.";
+                try {
+                  const data = await res.json();
+                  errMessage = data.message || errMessage;
+                } catch {}
+                Swal.showValidationMessage(errMessage);
+                return false;
+              }
+            }
+          } catch (e: any) {
+            Swal.showValidationMessage(e.message || "Password verification failed.");
+            return false;
+          }
+        }
+        return password;
+      },
+    });
+
+    return {
+      isConfirmed: result.isConfirmed,
+      password: result.value,
+    };
+  }
+
   return SwalDefault.fire({
     title,
     text,
@@ -74,24 +148,7 @@ export const showConfirm = (
     confirmButtonColor: "#2d2a5c",
     cancelButtonColor: "#8b8797",
     focusCancel: false,
-    // Additional classic details
-    reverseButtons: true, // cancel on left, confirm on right – more classic
-    didOpen: (modal) => {
-      // Add subtle decorative line
-      const titleEl = modal.querySelector<HTMLElement>(".swal2-title");
-      if (titleEl) {
-        titleEl.style.borderBottom = "2px solid #e5dee8";
-        titleEl.style.paddingBottom = "0.5rem";
-        titleEl.style.marginBottom = "0.75rem";
-      }
-      // Add a small flourish (optional)
-      const iconEl = modal.querySelector<HTMLElement>(".swal2-icon");
-      if (iconEl) {
-        iconEl.style.border = "2px solid #d5cfe0";
-        iconEl.style.borderRadius = "50%";
-        iconEl.style.padding = "0.25rem";
-      }
-    },
+    reverseButtons: true,
   }).then((result) => ({
     isConfirmed: result.isConfirmed,
   }));

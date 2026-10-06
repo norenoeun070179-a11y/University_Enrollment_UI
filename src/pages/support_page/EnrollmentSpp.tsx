@@ -9,8 +9,6 @@ import {
   CreditCard,
   Loader2,
   CheckCircle,
-  XCircle,
-  QrCode,
   Edit,
   Trash2,
   Filter,
@@ -19,10 +17,12 @@ import {
   Settings,
   AlertCircle,
   Users,
+  Printer,
+  FileText,
+  Check,
 } from "lucide-react";
 import { showAlert, showConfirm } from "../../utils/alert";
 import request from "../../utils/request";
-import { QRCodeSVG } from "qrcode.react";
 
 // ─── Types (same as before) ──────────────────────────────
 interface Student {
@@ -84,6 +84,17 @@ interface Setting {
   max_enrollment_per_student: number;
 }
 
+interface InvoiceData {
+  invoice_no: string;
+  date: string;
+  student: Student;
+  department: Department;
+  classObj: Class;
+  payment_id: number;
+  amount: number;
+  payment_method: string;
+}
+
 interface EnrollmentView {
   enrollment_id: number;
   student: Student | null;
@@ -135,14 +146,12 @@ const EnrollmentSpp: React.FC = () => {
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
   const [departmentId, setDepartmentId] = useState<number | "">("");
   const [classId, setClassId] = useState<number | "">("");
-  const [paymentMethod, setPaymentMethod] = useState<"khqr" | "cash">("khqr");
-
   // ─── Payment state ──────────────────────────────────
-  const [paymentData, setPaymentData] = useState<PaymentData | null>(null);
-  const [paymentStatus, setPaymentStatus] = useState<"idle" | "pending" | "paid" | "failed">("idle");
-  const [countdown, setCountdown] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
   const [submittingEnrollment, setSubmittingEnrollment] = useState(false);
+  const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [invoiceData, setInvoiceData] = useState<InvoiceData | null>(null);
+  const [showInvoiceModal, setShowInvoiceModal] = useState(false);
 
   // ─── Fetch data ──────────────────────────────────────
   const fetchData = async () => {
@@ -251,52 +260,6 @@ const EnrollmentSpp: React.FC = () => {
     setEnrollmentStatusFilter("all");
     setEnrollmentSearchTerm("");
   };
-
-  // ─── Payment polling (KHQR only) ──────────────────────
-  useEffect(() => {
-    if (paymentStatus !== "pending" || !paymentData || paymentMethod !== "khqr") return;
-
-    const interval = setInterval(async () => {
-      try {
-        const res = await request(`/api/check/${paymentData.payment_id}`, "POST", {
-          qr_md5: paymentData.qr_md5,
-        });
-        if (res.success) {
-          setPaymentStatus("paid");
-          clearInterval(interval);
-          await handleCreateEnrollment(paymentData.payment_id);
-        }
-      } catch {
-        // ignore – payment not confirmed yet
-      }
-    }, 2000);
-
-    return () => clearInterval(interval);
-  }, [paymentStatus, paymentData, paymentMethod]);
-
-  // ─── Countdown timer (KHQR only) ──────────────────────
-  useEffect(() => {
-    if (!paymentData || paymentStatus !== "pending" || paymentMethod !== "khqr") return;
-
-    const updateCountdown = () => {
-      const now = Date.now();
-      const expiration = new Date(paymentData.expires_at).getTime();
-      const remaining = expiration - now;
-      if (remaining <= 0) {
-        setCountdown("00:00");
-        setPaymentStatus("failed");
-        showAlert("warning", "QR code expired. Please generate a new one.");
-        return;
-      }
-      const mins = Math.floor(remaining / 60000);
-      const secs = Math.floor((remaining % 60000) / 1000);
-      setCountdown(`${mins}:${secs.toString().padStart(2, "0")}`);
-    };
-
-    updateCountdown();
-    const timer = setInterval(updateCountdown, 1000);
-    return () => clearInterval(timer);
-  }, [paymentData, paymentStatus, paymentMethod]);
 
   // ─── Filter students for "New" tab ──────────────────
   const enrolledStudentIds = useMemo(
@@ -418,28 +381,15 @@ const EnrollmentSpp: React.FC = () => {
 
     setGenerating(true);
     try {
-      if (paymentMethod === "khqr") {
-        const payload = {
-          student_id: selectedStudent.student_id,
-          department_id: Number(departmentId),
-          customer_id: HARDCODED_CUSTOMER_ID,
-        };
-        const res = await request<{ data: PaymentData }>("/api/khqr", "POST", payload);
-        const data = res.data;
-        setPaymentData(data);
-        setPaymentStatus("pending");
-        showAlert("info", "Payment generated. Please scan the QR code.");
-      } else {
-        const payload = {
-          customer_id: HARDCODED_CUSTOMER_ID,
-          student_id: selectedStudent.student_id,
-          department_id: Number(departmentId),
-          description: "Cash payment at university cashier",
-        };
-        const cashRes = await request<{ data: { payment_id: number } }>("/payment", "POST", payload);
-        const paymentId = cashRes.data.payment_id;
-        await handleCreateEnrollment(paymentId);
-      }
+      const payload = {
+        customer_id: HARDCODED_CUSTOMER_ID,
+        student_id: selectedStudent.student_id,
+        department_id: Number(departmentId),
+        description: "Cash payment at university cashier",
+      };
+      const cashRes = await request<{ data: { payment_id: number } }>("/payment", "POST", payload);
+      const paymentId = cashRes.data.payment_id;
+      await handleCreateEnrollment(paymentId);
     } catch (error: any) {
       showAlert("error", error.message || "Failed to process payment.");
     } finally {
@@ -456,8 +406,6 @@ const EnrollmentSpp: React.FC = () => {
 
     if (isClassFull(Number(classId))) {
       showAlert("error", "This class is now full. Enrollment cannot be completed.");
-      setPaymentStatus("idle");
-      setPaymentData(null);
       return;
     }
 
@@ -481,25 +429,51 @@ const EnrollmentSpp: React.FC = () => {
       await request("/enroll", "POST", payload);
       showAlert("success", "Enrollment created successfully!");
       await fetchData();
-      setPaymentStatus("idle");
-      setPaymentData(null);
+
+      // Set invoice data and open print modal
+      const selectedDept = departments.find((d) => d.department_id === Number(departmentId));
+      const invoice: InvoiceData = {
+        invoice_no: `INV-${paymentId}`,
+        date: new Date().toLocaleString(),
+        student: selectedStudent,
+        department: selectedDept || {
+          department_id: Number(departmentId),
+          department_name: "General Department",
+          price_semester: 0,
+        },
+        classObj: selectedClass,
+        payment_id: paymentId,
+        amount: selectedDept?.price_semester || 0,
+        payment_method: "Cash",
+      };
+      setInvoiceData(invoice);
+      setShowInvoiceModal(true);
+
       setSelectedStudent(null);
       setDepartmentId("");
       setClassId("");
       setSearchTerm("");
     } catch (error: any) {
       showAlert("error", error.message || "Enrollment failed.");
-      setPaymentStatus("idle");
     } finally {
       setSubmittingEnrollment(false);
     }
   };
 
-  // ─── Reset payment state ──────────────────────────
-  const resetPayment = () => {
-    setPaymentData(null);
-    setPaymentStatus("idle");
-    setCountdown(null);
+  // ─── Print invoice for existing enrollment ───────
+  const openInvoiceForEnrollment = (enrollment: EnrollmentView) => {
+    if (!enrollment.student || !enrollment.class || !enrollment.department) return;
+    setInvoiceData({
+      invoice_no: `INV-${enrollment.payment_id || enrollment.enrollment_id}`,
+      date: new Date().toLocaleDateString(),
+      student: enrollment.student,
+      department: enrollment.department,
+      classObj: enrollment.class,
+      payment_id: enrollment.payment_id,
+      amount: enrollment.department.price_semester || 0,
+      payment_method: "Cash",
+    });
+    setShowInvoiceModal(true);
   };
 
   // ─── Edit/Delete handlers ──────────────────────────
@@ -552,12 +526,15 @@ const EnrollmentSpp: React.FC = () => {
       "Yes, delete"
     );
     if (!confirm.isConfirmed) return;
+    setDeletingId(enrollment.enrollment_id);
     try {
       await request(`/enroll/${enrollment.enrollment_id}`, "DELETE");
       showAlert("success", "Enrollment deleted.");
       await fetchData();
     } catch (error: any) {
       showAlert("error", error.message || "Could not delete enrollment.");
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -807,153 +784,51 @@ const EnrollmentSpp: React.FC = () => {
 
           {/* ─── Payment Method & Generate button ──────── */}
           <div className="space-y-4">
-            <div className="flex items-center gap-6 bg-gray-50 p-3 rounded-xl">
+            <div className="flex items-center gap-3 bg-gray-50 p-3.5 rounded-xl border border-gray-100">
+              <DollarSign className="h-5 w-5 text-emerald-600" />
               <span className="text-sm font-medium text-gray-700">Payment Method:</span>
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="radio"
-                  name="paymentMethod"
-                  value="khqr"
-                  checked={paymentMethod === "khqr"}
-                  onChange={() => setPaymentMethod("khqr")}
-                  className="h-4 w-4 text-indigo-600 focus:ring-indigo-500"
-                />
-                <span className="text-sm">KHQR (Bakong)</span>
-              </label>
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="radio"
-                  name="paymentMethod"
-                  value="cash"
-                  checked={paymentMethod === "cash"}
-                  onChange={() => setPaymentMethod("cash")}
-                  className="h-4 w-4 text-indigo-600 focus:ring-indigo-500"
-                />
-                <span className="text-sm">Cash</span>
-              </label>
+              <span className="text-xs font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
+                Cash Payment
+              </span>
             </div>
+
+            {(generating || submittingEnrollment) && (
+              <div className="flex items-center gap-2 text-xs font-medium text-indigo-700 bg-indigo-50 border border-indigo-200 p-2.5 rounded-lg animate-pulse">
+                <Loader2 className="h-4 w-4 animate-spin text-indigo-600 shrink-0" />
+                <span>Waiting for backend to process payment & create enrollment...</span>
+              </div>
+            )}
 
             <button
               onClick={handleGeneratePayment}
               disabled={
                 generating ||
+                submittingEnrollment ||
                 !selectedStudent ||
                 !departmentId ||
                 classId === "" ||
-                paymentStatus === "pending" ||
                 (typeof classId === "number" && isClassFull(classId)) ||
                 (selectedStudent && selectedClass && isClassBlocked(selectedClass))
               }
-              className="w-full flex items-center justify-center gap-2 rounded-lg bg-indigo-600 px-6 py-3 text-sm font-medium text-white shadow-md hover:bg-indigo-700 disabled:opacity-50 transition-all hover:shadow-lg"
+              className="w-full flex items-center justify-center gap-2 rounded-lg bg-indigo-600 px-6 py-3 text-sm font-medium text-white shadow-md hover:bg-indigo-700 disabled:opacity-50 transition-all hover:shadow-lg disabled:cursor-not-allowed"
             >
-              {generating ? (
-                <Loader2 className="h-5 w-5 animate-spin" />
-              ) : paymentMethod === "khqr" ? (
-                <CreditCard className="h-5 w-5" />
+              {generating || submittingEnrollment ? (
+                <>
+                  <Loader2 className="h-5 w-5 animate-spin" />
+                  <span>Processing Payment...</span>
+                </>
               ) : (
-                <DollarSign className="h-5 w-5" />
+                <>
+                  <DollarSign className="h-5 w-5" />
+                  <span>Pay with Cash & Enroll</span>
+                </>
               )}
-              {generating
-                ? "Processing..."
-                : paymentMethod === "khqr"
-                ? "Generate KHQR Payment"
-                : "Pay with Cash"}
             </button>
           </div>
         </div>
 
-        {/* ─── Right column: Payment status & Enrollments ─── */}
+        {/* ─── Right column: Enrollments ─── */}
         <div className="lg:col-span-1">
-          {paymentMethod === "khqr" && (
-            <div className="sticky top-20 bg-white rounded-2xl shadow-sm border border-gray-200 p-6 mb-6">
-              <h3 className="text-lg font-semibold text-gray-800 mb-4 flex items-center gap-2">
-                <CreditCard className="h-5 w-5 text-indigo-600" />
-                Payment Status
-              </h3>
-              {paymentStatus === "idle" ? (
-                <div className="text-center py-8 text-gray-400">
-                  <QrCode className="h-12 w-12 mx-auto mb-3 opacity-50" />
-                  <p>No payment generated yet.</p>
-                  <p className="text-sm mt-1">Complete the form and click generate.</p>
-                </div>
-              ) : paymentStatus === "pending" ? (
-                <div className="space-y-4">
-                  <div className="bg-gray-50 rounded-xl p-4 space-y-2">
-                    <div className="flex justify-between">
-                      <span className="text-gray-600">Amount</span>
-                      <span className="font-bold text-gray-800">
-                        ${Number(paymentData?.amount).toFixed(2)} USD
-                      </span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-gray-600">Order ID</span>
-                      <span className="font-mono text-gray-800">
-                        #{paymentData?.payment_id}
-                      </span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-gray-600">Expires</span>
-                      <span className="text-orange-600 font-bold">
-                        {countdown || "Loading..."}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="flex justify-center">
-                    <div className="border-2 border-gray-200 rounded-lg p-2 bg-white">
-                      {paymentData?.qr_image ? (
-                        <img
-                          src={paymentData.qr_image}
-                          alt="KHQR"
-                          className="w-48 h-48 object-contain"
-                        />
-                      ) : paymentData?.qr_code ? (
-                        <QRCodeSVG value={paymentData.qr_code} size={180} level="H" />
-                      ) : (
-                        <div className="w-48 h-48 flex items-center justify-center text-gray-400">
-                          No QR
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-center gap-2 text-sm text-gray-500">
-                    <Loader2 className="h-4 w-4 animate-spin text-indigo-500" />
-                    Waiting for payment confirmation...
-                  </div>
-
-                  <button
-                    onClick={resetPayment}
-                    className="w-full rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
-                  >
-                    Cancel
-                  </button>
-                </div>
-              ) : paymentStatus === "paid" ? (
-                <div className="text-center py-6">
-                  <CheckCircle className="h-16 w-16 text-green-500 mx-auto mb-3" />
-                  <p className="text-green-600 font-semibold">Payment confirmed!</p>
-                  {submittingEnrollment && (
-                    <p className="text-sm text-gray-500 mt-2 flex items-center justify-center gap-2">
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      Creating enrollment...
-                    </p>
-                  )}
-                </div>
-              ) : paymentStatus === "failed" ? (
-                <div className="text-center py-6">
-                  <XCircle className="h-16 w-16 text-red-500 mx-auto mb-3" />
-                  <p className="text-red-600 font-semibold">Payment expired or failed.</p>
-                  <button
-                    onClick={resetPayment}
-                    className="mt-4 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
-                  >
-                    Try Again
-                  </button>
-                </div>
-              ) : null}
-            </div>
-          )}
 
           {/* ─── Enrollment List ────────────────────────── */}
           <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-6">
@@ -1053,20 +928,33 @@ const EnrollmentSpp: React.FC = () => {
                           {enrollment.semester} {enrollment.year} · {enrollment.status}
                         </p>
                       </div>
-                      <div className="flex gap-1">
+                      <div className="flex gap-1 items-center">
+                        <button
+                          onClick={() => openInvoiceForEnrollment(enrollment)}
+                          className="p-1 text-gray-400 hover:text-indigo-600 transition"
+                          title="Print Invoice"
+                        >
+                          <Printer className="h-4 w-4" />
+                        </button>
                         <button
                           onClick={() => openEditModal(enrollment)}
-                          className="p-1 text-gray-400 hover:text-indigo-600 transition"
+                          disabled={deletingId === enrollment.enrollment_id}
+                          className="p-1 text-gray-400 hover:text-indigo-600 transition disabled:opacity-40"
                           title="Edit"
                         >
                           <Edit className="h-4 w-4" />
                         </button>
                         <button
                           onClick={() => handleDelete(enrollment)}
-                          className="p-1 text-gray-400 hover:text-red-600 transition"
+                          disabled={deletingId === enrollment.enrollment_id}
+                          className="p-1 text-gray-400 hover:text-red-600 transition disabled:opacity-40"
                           title="Delete"
                         >
-                          <Trash2 className="h-4 w-4" />
+                          {deletingId === enrollment.enrollment_id ? (
+                            <Loader2 className="h-4 w-4 animate-spin text-red-600" />
+                          ) : (
+                            <Trash2 className="h-4 w-4" />
+                          )}
                         </button>
                       </div>
                     </div>
@@ -1184,6 +1072,212 @@ const EnrollmentSpp: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* ─── Invoice / Receipt Modal ──────────────────── */}
+      {showInvoiceModal && invoiceData && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 overflow-y-auto">
+          <div className="w-full max-w-2xl rounded-2xl bg-white shadow-2xl overflow-hidden animate-fadeIn">
+            {/* Modal Actions Bar (hidden in print) */}
+            <div className="no-print bg-gray-50 border-b border-gray-200 px-6 py-4 flex items-center justify-between">
+              <div className="flex items-center gap-2 text-gray-700 font-semibold text-base">
+                <FileText className="h-5 w-5 text-indigo-600" />
+                <span>Enrollment Payment Invoice</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => window.print()}
+                  className="flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white shadow-md hover:bg-indigo-700 transition"
+                >
+                  <Printer className="h-4 w-4" /> Print Invoice
+                </button>
+                <button
+                  onClick={() => setShowInvoiceModal(false)}
+                  className="rounded-full p-2 text-gray-400 hover:bg-gray-200 hover:text-gray-700 transition"
+                  title="Close"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Printable Receipt Content */}
+            <div id="printable-invoice" className="p-8 bg-white text-gray-800">
+              {/* Receipt Header */}
+              <div className="border-b-2 border-indigo-600 pb-6 mb-6">
+                <div className="flex justify-between items-start">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <School className="h-8 w-8 text-indigo-600" />
+                      <div>
+                        <h1 className="text-2xl font-bold text-gray-900 tracking-tight">UNIVERSITY ENROLLMENT</h1>
+                        <p className="text-xs text-gray-500 font-medium">OFFICIAL PAYMENT INVOICE & RECEIPT</p>
+                      </div>
+                    </div>
+                    <p className="text-xs text-gray-500 mt-2">
+                      Phnom Penh, Cambodia · Tel: +855 966 863 453 · Email: admission@university.edu.kh
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <div className="inline-block bg-emerald-50 text-emerald-700 font-bold px-3 py-1 rounded-full text-xs border border-emerald-300 uppercase tracking-wider mb-2">
+                      ✓ Paid in Cash
+                    </div>
+                    <p className="text-xs text-gray-500">Invoice No:</p>
+                    <p className="text-sm font-bold font-mono text-gray-800">{invoiceData.invoice_no}</p>
+                    <p className="text-xs text-gray-500 mt-1">Date: {invoiceData.date}</p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Student & Enrollment Info Grid */}
+              <div className="grid grid-cols-2 gap-6 mb-6">
+                <div className="bg-gray-50 rounded-xl p-4 border border-gray-100">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-indigo-700 mb-2">
+                    Student Details
+                  </h3>
+                  <div className="space-y-1 text-sm">
+                    <p className="font-semibold text-gray-900">
+                      {invoiceData.student.first_name} {invoiceData.student.last_name}
+                    </p>
+                    <p className="text-xs text-gray-600 font-mono">
+                      ID: <span className="font-bold">{invoiceData.student.student_code}</span>
+                    </p>
+                    <p className="text-xs text-gray-600">Email: {invoiceData.student.email}</p>
+                  </div>
+                </div>
+
+                <div className="bg-gray-50 rounded-xl p-4 border border-gray-100">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-indigo-700 mb-2">
+                    Class & Department
+                  </h3>
+                  <div className="space-y-1 text-sm">
+                    <p className="font-semibold text-gray-900">{invoiceData.department.department_name}</p>
+                    <p className="text-xs text-gray-600">Class: <span className="font-medium">{invoiceData.classObj.class_name}</span></p>
+                    <p className="text-xs text-gray-600">
+                      Semester: <span className="font-medium">{invoiceData.classObj.semester}</span> · Academic Year: <span className="font-medium">{invoiceData.classObj.year}</span>
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Payment Summary Table */}
+              <div className="mb-6">
+                <table className="w-full border-collapse">
+                  <thead>
+                    <tr className="bg-indigo-50 border-y border-indigo-100 text-xs font-bold uppercase text-indigo-900">
+                      <th className="py-2.5 px-4 text-left">Description</th>
+                      <th className="py-2.5 px-4 text-center">Semester</th>
+                      <th className="py-2.5 px-4 text-right">Amount (USD)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100 text-sm">
+                    <tr>
+                      <td className="py-3 px-4 font-medium text-gray-800">
+                        Tuition Fee - {invoiceData.department.department_name} ({invoiceData.classObj.class_name})
+                      </td>
+                      <td className="py-3 px-4 text-center text-gray-600">{invoiceData.classObj.semester}</td>
+                      <td className="py-3 px-4 text-right font-semibold text-gray-900">
+                        ${Number(invoiceData.amount).toFixed(2)}
+                      </td>
+                    </tr>
+                    <tr>
+                      <td className="py-2.5 px-4 text-gray-600">Registration & Administrative Fee</td>
+                      <td className="py-2.5 px-4 text-center text-gray-600">—</td>
+                      <td className="py-2.5 px-4 text-right text-gray-600">$0.00</td>
+                    </tr>
+                  </tbody>
+                  <tfoot>
+                    <tr className="border-t-2 border-indigo-600 bg-gray-50">
+                      <td colSpan={2} className="py-3 px-4 text-base font-bold text-gray-900">
+                        Total Paid
+                      </td>
+                      <td className="py-3 px-4 text-right text-lg font-extrabold text-indigo-700">
+                        ${Number(invoiceData.amount).toFixed(2)} USD
+                      </td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+
+              {/* Terms & Signatures */}
+              <div className="border-t border-gray-200 pt-4 mt-8">
+                <div className="grid grid-cols-2 gap-8 text-center mt-6">
+                  <div>
+                    <div className="h-14 flex items-center justify-center">
+                      <span className="text-xs text-gray-400 italic">[ Verified & Recorded ]</span>
+                    </div>
+                    <div className="border-t border-dashed border-gray-400 pt-1">
+                      <p className="text-xs font-semibold text-gray-700">Cashier / Admission Officer</p>
+                      <p className="text-[11px] text-gray-400">Authorized Signature & Stamp</p>
+                    </div>
+                  </div>
+                  <div>
+                    <div className="h-14 flex items-center justify-center">
+                      <span className="text-xs text-gray-400 italic">[ Student Signature ]</span>
+                    </div>
+                    <div className="border-t border-dashed border-gray-400 pt-1">
+                      <p className="text-xs font-semibold text-gray-700">{invoiceData.student.first_name} {invoiceData.student.last_name}</p>
+                      <p className="text-[11px] text-gray-400">Student Signature</p>
+                    </div>
+                  </div>
+                </div>
+
+                <p className="text-center text-[10px] text-gray-400 mt-8">
+                  Thank you for enrolling! Please retain this invoice for your academic and administrative records.
+                </p>
+              </div>
+            </div>
+
+            {/* Modal Bottom Footer (hidden in print) */}
+            <div className="no-print bg-gray-50 border-t border-gray-200 px-6 py-4 flex justify-between items-center">
+              <span className="text-xs text-gray-500">Invoice ready for printing and records</span>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowInvoiceModal(false)}
+                  className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100 transition"
+                >
+                  Done
+                </button>
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="flex items-center gap-1.5 rounded-lg bg-indigo-600 px-5 py-2 text-sm font-medium text-white shadow hover:bg-indigo-700 transition"
+                >
+                  <Printer className="h-4 w-4" /> Print
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Print CSS styling */}
+      <style>{`
+        @media print {
+          body * {
+            visibility: hidden !important;
+          }
+          #printable-invoice, #printable-invoice * {
+            visibility: visible !important;
+          }
+          #printable-invoice {
+            position: fixed !important;
+            left: 0 !important;
+            top: 0 !important;
+            width: 100vw !important;
+            margin: 0 !important;
+            padding: 30px !important;
+            background: white !important;
+            color: black !important;
+            box-shadow: none !important;
+            border: none !important;
+            z-index: 99999 !important;
+          }
+          .no-print {
+            display: none !important;
+          }
+        }
+      `}</style>
     </div>
   );
 };

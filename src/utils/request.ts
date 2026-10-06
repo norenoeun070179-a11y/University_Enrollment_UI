@@ -10,10 +10,12 @@ const API_BASE_URL =
 export default async function request<T = any>(
   url: string,
   method: string = "GET",
-  body?: any,
+  body?: any,   
   isFormData: boolean = false
 ): Promise<T> {
-  const headers: HeadersInit = {};
+  const headers: HeadersInit = {
+    "ngrok-skip-browser-warning": "true",
+  };
   if (!isFormData) {
     headers["Content-Type"] = "application/json";
   }
